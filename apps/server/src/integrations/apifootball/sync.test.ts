@@ -334,3 +334,103 @@ describe('fixturesNeedingStats', () => {
     expect(needing.map((f) => f.apiId)).toEqual([1]);
   });
 });
+
+describe('switching from football-data.org to API-Football', () => {
+  /** What football-data.org stored: negative ids and its own club spellings. */
+  const legacySource = (overrides: Partial<ApiFootballSource>): ApiFootballSource & { idSpace: 'football-data' } => ({
+    ...stubSource(overrides),
+    idSpace: 'football-data',
+  });
+
+  const legacyPlayers = async () => {
+    await syncPlayers(
+      opened.db,
+      legacySource({
+        getTeams: vi.fn(async () => [{ team: { id: 86, name: 'Real Madrid CF' } }]),
+        getSquad: vi.fn(async () => ({
+          team: { id: 86, name: 'Real Madrid CF' },
+          players: [
+            { id: -10, name: 'Thibaut Courtois', position: 'Goalkeeper', photo: null, number: null },
+            { id: -11, name: 'Vinícius Júnior', position: 'Attacker', photo: null, number: null },
+          ],
+        })),
+      }),
+      opts,
+    );
+  };
+
+  const apiFootballSquad = stubSource({
+    getTeams: vi.fn(async () => [{ team: REAL_MADRID }]),
+    getSquad: vi.fn(async () =>
+      apiSquad(REAL_MADRID, [
+        { id: 100, name: 'T. Courtois', position: 'Goalkeeper' },
+        { id: 101, name: 'Vinicius Junior', position: 'Attacker' },
+        { id: 102, name: 'New Signing', position: 'Midfielder' },
+      ]),
+    ),
+  });
+
+  it('does not treat a club as already synced when it only has football-data.org players', async () => {
+    await legacyPlayers();
+
+    await syncPlayers(opened.db, apiFootballSquad, { ...opts, skipKnownClubs: true });
+
+    expect(apiFootballSquad.getSquad).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the football-data.org source from refetching its own clubs on every start', async () => {
+    await legacyPlayers();
+    const again = legacySource({ getTeams: vi.fn(async () => [{ team: { id: 86, name: 'Real Madrid CF' } }]) });
+
+    await syncPlayers(opened.db, again, { ...opts, skipKnownClubs: true });
+
+    expect(again.getSquad).not.toHaveBeenCalled();
+  });
+
+  it('gives existing players their API-Football id and keeps their row and price', async () => {
+    await legacyPlayers();
+    const before = rows<{ id: number; api_id: number }>('SELECT id, api_id FROM players ORDER BY id');
+    opened.sqlite.prepare('UPDATE players SET price = 99 WHERE api_id = -10').run();
+
+    await syncPlayers(opened.db, apiFootballSquad, { ...opts, skipKnownClubs: true });
+
+    const after = rows<{ id: number; api_id: number; price: number; name: string }>('SELECT id, api_id, price, name FROM players ORDER BY id');
+    expect(after.map((p) => p.api_id)).toEqual([100, 101, 102]);
+    expect(after.slice(0, 2).map((p) => p.id)).toEqual(before.map((p) => p.id));
+    expect(after[0]?.price).toBe(99);
+    expect(count('players')).toBe(3);
+  });
+
+  it('gives existing fixtures their API-Football id instead of adding a second copy', async () => {
+    await syncFixtures(
+      opened.db,
+      legacySource({
+        getFixtures: vi.fn(async () => [
+          apiFixture({
+            id: -5,
+            date: '2026-12-09T20:00:00Z',
+            round: 'League Stage - 6',
+            home: { id: -86, name: 'Real Madrid CF' },
+            away: { id: -5, name: 'FC Bayern München' },
+          }),
+        ]),
+      }),
+      opts,
+    );
+    const [legacyRow] = rows<{ id: number }>('SELECT id FROM fixtures');
+
+    await syncFixtures(
+      opened.db,
+      stubSource({
+        getFixtures: vi.fn(async () => [
+          apiFixture({ id: 900, date: '2026-12-09T20:00:00Z', round: 'League Stage - 6', home: REAL_MADRID, away: BAYERN, status: 'FT', goals: { home: 2, away: 1 } }),
+        ]),
+      }),
+      opts,
+    );
+
+    const all = rows<{ id: number; api_id: number; home_team_api_id: number; status: string }>('SELECT id, api_id, home_team_api_id, status FROM fixtures');
+    expect(all).toEqual([{ id: legacyRow?.id, api_id: 900, home_team_api_id: 541, status: 'FT' }]);
+    expect(count('matchdays')).toBe(1);
+  });
+});

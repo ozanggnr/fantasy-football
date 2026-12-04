@@ -54,6 +54,14 @@ export const fixturePlayersItemSchema = z.object({
   ),
 });
 
+/** One player who will miss a fixture. `type` is e.g. "Missing Fixture" or "Questionable". */
+export const injuryItemSchema = z.object({
+  player: z.object({ id: z.number(), name: z.string(), type: z.string().nullish(), reason: z.string().nullish() }),
+  team: teamRef,
+  fixture: z.object({ id: z.number(), date: z.string() }),
+});
+
+export type InjuryItem = z.infer<typeof injuryItemSchema>;
 export type FixtureItem = z.infer<typeof fixtureItemSchema>;
 export type TeamItem = z.infer<typeof teamItemSchema>;
 export type SquadItem = z.infer<typeof squadItemSchema>;

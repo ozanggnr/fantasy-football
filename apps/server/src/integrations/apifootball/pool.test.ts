@@ -1,20 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiFootballError, type ApiErrorKind, type ApiFootballSource } from './client';
+import { ApiFootballError, type ApiErrorKind, type ApiFootballSource, type InjurySource } from './client';
 import { ApiFootballPool } from './pool';
 
 const params = { league: 2, season: 2026 };
 const HOUR = 3_600_000;
 
+type TestSource = ApiFootballSource & InjurySource & { calls: ReturnType<typeof vi.fn> };
+
 /** A source whose every call answers with its name, or throws an ApiFootballError of `failWith`. */
-function source(name: string, failWith?: ApiErrorKind): ApiFootballSource & { calls: ReturnType<typeof vi.fn> } {
+function source(name: string, failWith?: ApiErrorKind): TestSource {
   const calls = vi.fn(async () => {
     if (failWith) throw new ApiFootballError(failWith, `${name} failed: ${failWith}`);
     return [{ name }] as never;
   });
-  return { calls, getFixtures: calls, getTeams: calls, getSquad: calls, getFixturePlayers: calls } as never;
+  return { calls, getFixtures: calls, getTeams: calls, getSquad: calls, getFixturePlayers: calls, getInjuries: calls } as never;
 }
 
 describe('ApiFootballPool', () => {
+  it('shares keys for injury lists too', async () => {
+    const [a, b] = [source('a', 'daily_limit'), source('b')];
+
+    expect(await new ApiFootballPool([a, b]).getInjuries(params)).toEqual([{ name: 'b' }]);
+  });
+
   it('uses the first key while it has budget', async () => {
     const [a, b] = [source('a'), source('b')];
     const pool = new ApiFootballPool([a, b]);

@@ -21,6 +21,15 @@ const envSchema = z.object({
   API_FOOTBALL_KEY1: z.string().min(1).optional(),
   API_FOOTBALL_KEY2: z.string().min(1).optional(),
   API_FOOTBALL_KEY3: z.string().min(1).optional(),
+  /** football-data.org token. When set, the calendar, results and squads come from there (free for 2026). */
+  FOOTBALL_DATA_TOKEN: z.string().min(1).optional(),
+  /** football-data.org competition code. CL = UEFA Champions League. */
+  FOOTBALL_DATA_COMPETITION: z.string().min(1).default('CL'),
+  /**
+   * Where the calendar, results and squads come from. `auto` uses football-data.org when its token is set, else
+   * API-Football. Set `api-football` once you have a paid API-Football key: it also gives player statistics.
+   */
+  CALENDAR_SOURCE: z.enum(['auto', 'football-data', 'api-football']).default('auto'),
   /** API-Football league id. 2 = UEFA Champions League. */
   API_FOOTBALL_LEAGUE_ID: z.coerce.number().int().positive().default(2),
   /** Season start year, e.g. 2026 for 2026-27. */
@@ -35,12 +44,21 @@ const envSchema = z.object({
         .map((name) => name.trim())
         .filter((name) => name.length > 0),
     ),
-}).transform((env) => ({
-  ...env,
-  API_FOOTBALL_KEYS: [...new Set([env.API_FOOTBALL_KEY, env.API_FOOTBALL_KEY1, env.API_FOOTBALL_KEY2, env.API_FOOTBALL_KEY3])].filter(
-    (key): key is string => key !== undefined,
-  ),
-}));
+}).transform((env, ctx) => {
+  const calendar = env.CALENDAR_SOURCE === 'auto' ? (env.FOOTBALL_DATA_TOKEN ? 'football-data' : 'api-football') : env.CALENDAR_SOURCE;
+  if (calendar === 'football-data' && !env.FOOTBALL_DATA_TOKEN) {
+    ctx.addIssue({ code: 'custom', path: ['FOOTBALL_DATA_TOKEN'], message: 'is required when CALENDAR_SOURCE=football-data' });
+    return z.NEVER;
+  }
+  return {
+    ...env,
+    /** The source actually used for calendar, results and squads, after resolving `auto`. */
+    CALENDAR: calendar,
+    API_FOOTBALL_KEYS: [...new Set([env.API_FOOTBALL_KEY, env.API_FOOTBALL_KEY1, env.API_FOOTBALL_KEY2, env.API_FOOTBALL_KEY3])].filter(
+      (key): key is string => key !== undefined,
+    ),
+  };
+});
 
 export type Env = z.infer<typeof envSchema>;
 

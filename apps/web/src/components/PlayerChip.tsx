@@ -63,7 +63,7 @@ export function PlayerChip({ slotId, player, isCaptain, isVice, selected, state 
       className={`relative flex w-[76px] flex-col items-center gap-1 rounded-xl py-1 transition-opacity ${drag.isDragging ? 'z-30 scale-110' : ''} ${STATE_CLASS[state]}`}
     >
       {/* The button's name is this text; the drawn copy below is for eyes only. */}
-      <span className="sr-only">{`${player.name}, ${POSITION_NAME[player.position]}${player.number === null ? '' : `, number ${player.number}`}${role}`}</span>
+      <span className="sr-only">{`${player.name}, ${POSITION_NAME[player.position]}${player.number === null ? '' : `, number ${player.number}`}${role}${player.injury ? `, doubtful: ${player.injury}` : ''}`}</span>
       <span aria-hidden="true" className="contents">
       <PlayerAvatar
         player={player}
@@ -73,6 +73,14 @@ export function PlayerChip({ slotId, player, isCaptain, isVice, selected, state 
         {isCaptain || isVice ? (
           <span className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-flood text-[11px] font-extrabold text-flood-ink ring-2 ring-ink">
             {isCaptain ? 'C' : 'V'}
+          </span>
+        ) : null}
+        {player.injury ? (
+          <span
+            title={player.injury}
+            className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full bg-red-600 text-[11px] font-extrabold text-white ring-2 ring-ink"
+          >
+            !
           </span>
         ) : null}
         {priority ? (

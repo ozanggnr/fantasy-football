@@ -3,10 +3,12 @@ import {
   envelopeOf,
   fixtureItemSchema,
   fixturePlayersItemSchema,
+  injuryItemSchema,
   squadItemSchema,
   teamItemSchema,
   type FixtureItem,
   type FixturePlayersItem,
+  type InjuryItem,
   type SquadItem,
   type TeamItem,
 } from './schemas';
@@ -34,10 +36,17 @@ export class ApiFootballError extends Error {
 
 /** What the sync services need. Tests stub this instead of faking HTTP. */
 export interface ApiFootballSource {
+  /** Set by sources whose ids are stored negated (football-data.org). API-Football leaves it unset. */
+  readonly idSpace?: 'football-data';
   getFixtures(params: { league: number; season: number }): Promise<FixtureItem[]>;
   getTeams(params: { league: number; season: number }): Promise<TeamItem[]>;
   getSquad(teamId: number): Promise<SquadItem | undefined>;
   getFixturePlayers(fixtureApiId: number): Promise<FixturePlayersItem[]>;
+}
+
+/** Who is injured or doubtful for upcoming fixtures. A separate source: only API-Football has it. */
+export interface InjurySource {
+  getInjuries(params: { league: number; season: number }): Promise<InjuryItem[]>;
 }
 
 export interface ApiFootballClientOptions {
@@ -69,7 +78,7 @@ function classifyErrors(errors: Record<string, unknown>): { kind: ApiErrorKind; 
   return { kind: 'invalid_request', message };
 }
 
-export class ApiFootballClient implements ApiFootballSource {
+export class ApiFootballClient implements ApiFootballSource, InjurySource {
   /** Last value of the API's daily-remaining counter; undefined until the first response. */
   requestsRemaining: number | undefined;
 
@@ -107,6 +116,10 @@ export class ApiFootballClient implements ApiFootballSource {
 
   getFixturePlayers(fixtureApiId: number): Promise<FixturePlayersItem[]> {
     return this.request('/fixtures/players', { fixture: fixtureApiId }, fixturePlayersItemSchema);
+  }
+
+  getInjuries(params: { league: number; season: number }): Promise<InjuryItem[]> {
+    return this.request('/injuries', params, injuryItemSchema);
   }
 
   private async request<S extends z.ZodTypeAny>(

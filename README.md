@@ -150,7 +150,16 @@ Lineups and trade items are normalised into their own tables instead of JSON col
 
 ### Real data
 
-Players, fixtures and match statistics come from **API-Football**. The free plan allows 100 requests a day per key, so the server treats requests as a budget:
+Two providers feed the game:
+
+- **football-data.org** (free, 10 requests a minute) supplies the calendar, the results and the squads of every club, including the current season. It has no player statistics, so when it is the calendar source, an administrator enters the statistics of each match by hand and the matchday is scored from those.
+- **API-Football** supplies player statistics and injury lists. Its free plan only serves older seasons, so for the current season it needs a paid key.
+
+**Switching to a paid API-Football key.** Set `CALENDAR_SOURCE=api-football` and restart. On the next start the server fetches fixtures and squads from API-Football and matches them to what is already stored by club, kickoff time and player name. Matched rows keep their identity, so squads, lineups, prices and trades survive, and only their provider id changes. Players it cannot match are added as new players. From then on, player statistics are fetched after each match and scored automatically, with no administrator entry.
+
+Injuries are checked once per matchday, 24 hours before its first match. Each manager who owns a doubtful player gets a toast if connected, and the player shows a red mark on the pitch and bench until the matchday ends. If the injury source cannot be read, the check is retried every three hours until the matchday locks and nothing else is affected.
+
+The API-Football free plan allows 100 requests a day per key, so the server treats requests as a budget:
 
 - Several keys can be configured and are used as one pool. When a key is spent for the day or hits the per-minute limit, the next key takes over, and the spent key rests until it is allowed again.
 - Players and prices are stored once per club and are not fetched again. A later sync only asks for clubs that are still missing, so a stopped sync resumes where it left off.

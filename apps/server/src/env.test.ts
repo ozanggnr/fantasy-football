@@ -58,4 +58,28 @@ describe('loadEnv', () => {
     expect(loadEnv({ BACKUP_KEEP: '30' }).BACKUP_KEEP).toBe(30);
     expect(() => loadEnv({ BACKUP_KEEP: '-1' })).toThrow(/BACKUP_KEEP/);
   });
+
+  describe('calendar source', () => {
+    it('uses API-Football when no football-data.org token is set', () => {
+      expect(loadEnv({ API_FOOTBALL_KEY: 'k' }).CALENDAR).toBe('api-football');
+    });
+
+    it('uses football-data.org on auto when its token is set', () => {
+      expect(loadEnv({ FOOTBALL_DATA_TOKEN: 't', API_FOOTBALL_KEY: 'k' }).CALENDAR).toBe('football-data');
+    });
+
+    it('lets a paid API-Football key take over even when the token is still set', () => {
+      const env = loadEnv({ CALENDAR_SOURCE: 'api-football', FOOTBALL_DATA_TOKEN: 't', API_FOOTBALL_KEY: 'k' });
+
+      expect(env.CALENDAR).toBe('api-football');
+    });
+
+    it('refuses football-data.org without its token and says so', () => {
+      expect(() => loadEnv({ CALENDAR_SOURCE: 'football-data' })).toThrow(/FOOTBALL_DATA_TOKEN/);
+    });
+
+    it('rejects an unknown source name', () => {
+      expect(() => loadEnv({ CALENDAR_SOURCE: 'espn' })).toThrow(/CALENDAR_SOURCE/);
+    });
+  });
 });

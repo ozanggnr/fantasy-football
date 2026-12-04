@@ -22,6 +22,8 @@ export interface SquadPlayerView {
   /** Tenths of a million. */
   price: number;
   active: boolean;
+  /** Why he is doubtful for the next unfinished matchday ("Knee Injury", "Questionable"), or null when fit. */
+  injury: string | null;
 }
 
 export interface SquadView {
@@ -58,6 +60,14 @@ export const playerColumns = {
   number: players.shirtNumber,
   price: players.price,
   active: players.active,
+  injury: sql<string | null>`(
+    SELECT COALESCE(NULLIF(pi.reason, ''), NULLIF(pi.type, ''), 'Injured')
+    FROM player_injuries pi
+    JOIN matchdays md ON md.id = pi.matchday_id
+    WHERE pi.player_id = ${players.id} AND md.status != 'finished'
+    ORDER BY md.sort_order
+    LIMIT 1
+  )`,
 };
 
 const POSITION_ORDER = sql`CASE ${players.position} WHEN 'GK' THEN 0 WHEN 'DEF' THEN 1 WHEN 'MID' THEN 2 ELSE 3 END`;

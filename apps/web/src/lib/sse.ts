@@ -31,8 +31,15 @@ export function useLiveEvents(): void {
       source.addEventListener(type, listener as EventListener);
       return [type, listener] as const;
     });
+    const onInjury = (event: MessageEvent<string>): void => {
+      const data = JSON.parse(event.data) as { leagueId: number; players: string[] };
+      void queryClient.invalidateQueries({ queryKey: ['league', data.leagueId] });
+      toast(`Injury doubt before the next matchday: ${data.players.join(', ')}`, 'error');
+    };
+    source.addEventListener('player_injured', onInjury as EventListener);
     return () => {
       for (const [type, listener] of listeners) source.removeEventListener(type, listener as EventListener);
+      source.removeEventListener('player_injured', onInjury as EventListener);
       source.close();
     };
   }, [queryClient]);

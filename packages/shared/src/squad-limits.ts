@@ -45,9 +45,21 @@ const BASE_PRICE: Readonly<Record<Position, number>> = { GK: 45, DEF: 50, MID: 6
 const ELITE_PREMIUM = 40;
 const STRONG_PREMIUM = 20;
 
-const ELITE_CLUBS = ['real madrid', 'manchester city', 'bayern', 'paris saint germain', 'psg', 'liverpool', 'barcelona', 'arsenal', 'inter'];
+const ELITE_CLUBS = [
+  'real madrid',
+  'manchester city',
+  'bayern',
+  'paris saint germain',
+  'psg',
+  'liverpool',
+  'barcelona',
+  'arsenal',
+  'inter',
+  'internazionale',
+];
 const STRONG_CLUBS = [
   'atletico madrid',
+  'atletico de madrid',
   'borussia dortmund',
   'juventus',
   'milan',
@@ -67,7 +79,8 @@ const normalise = (name: string): string =>
   name
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/-/g, ' ');
 
 const mentions = (club: string, names: readonly string[]): boolean =>
   names.some((name) => new RegExp(`\\b${name}\\b`).test(club));

@@ -1,5 +1,6 @@
-import { and, eq, inArray, notExists, sql } from 'drizzle-orm';
-import { LOCK_MINUTES_BEFORE_KICKOFF, defaultPrice, playerPhotoUrl, seasonLabel } from '@ffp/shared';
+import { and, eq, gt, inArray, lt, notExists, sql } from 'drizzle-orm';
+import { LOCK_MINUTES_BEFORE_KICKOFF, defaultPrice, playerPhotoUrl, seasonLabel, type Position } from '@ffp/shared';
+import { matchPlayer, sameClub, type LocalPlayer } from '../matching';
 import type { Db } from '../../db/client';
 import { fixtures, matchdays, playerStats, players } from '../../db/schema';
 import { notFound } from '../../lib/errors';
@@ -41,6 +42,7 @@ export async function syncFixtures(
 
   db.transaction(
     (tx) => {
+      const legacyFixtures = tx.select().from(fixtures).where(lt(fixtures.apiId, 0)).all();
       for (const group of groups) {
         const lockAt = new Date(group.firstKickoff.getTime() - LOCK_MINUTES_BEFORE_KICKOFF * MS_PER_MINUTE);
         const matchday = tx
@@ -67,6 +69,7 @@ export async function syncFixtures(
             homeGoals: item.goals.home,
             awayGoals: item.goals.away,
           };
+          if (apiId > 0) adoptLegacyFixture(tx, legacyFixtures, apiId, fields);
           tx.insert(fixtures)
             .values({ apiId, ...fields })
             .onConflictDoUpdate({ target: fixtures.apiId, set: fields })
@@ -79,6 +82,31 @@ export async function syncFixtures(
 
   refreshMatchdayStatuses(db, now);
   return { matchdays: groups.length, fixtures: items.length };
+}
+
+/** Two spellings of one match start within this long of each other (providers round or shift kickoffs). */
+const SAME_MATCH_WINDOW_MS = 6 * 60 * MS_PER_MINUTE;
+
+/**
+ * A fixture stored under a football-data.org id is the same match as an API-Football one with the same teams and
+ * kickoff. Re-key it so its row (scores, stats) carries over instead of a second copy being added.
+ */
+function adoptLegacyFixture(
+  tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+  legacy: Array<typeof fixtures.$inferSelect>,
+  apiId: number,
+  fields: { homeClub: string; awayClub: string; kickoff: Date },
+): void {
+  if (tx.select({ id: fixtures.id }).from(fixtures).where(eq(fixtures.apiId, apiId)).get()) return;
+  const match = legacy.find(
+    (row) =>
+      Math.abs(row.kickoff.getTime() - fields.kickoff.getTime()) <= SAME_MATCH_WINDOW_MS &&
+      sameClub(row.homeClub, fields.homeClub) &&
+      sameClub(row.awayClub, fields.awayClub),
+  );
+  if (!match) return;
+  tx.update(fixtures).set({ apiId }).where(eq(fixtures.id, match.id)).run();
+  legacy.splice(legacy.indexOf(match), 1);
 }
 
 /** Recompute every matchday's status from the clock and its fixtures' statuses. No API calls. */
@@ -116,8 +144,18 @@ export async function syncPlayers(
   options: SyncOptions,
 ): Promise<{ teams: number; players: number; incomplete: boolean }> {
   const teams = await source.getTeams({ league: options.league, season: options.season });
+  // A club counts as synced only by this source's own ids: after switching providers, clubs stored under the
+  // other one are fetched again (and their players adopted, see adoptLegacyPlayer).
+  const ownsNegativeIds = source.idSpace === 'football-data';
   const knownClubs = options.skipKnownClubs
-    ? new Set(db.selectDistinct({ club: players.club }).from(players).all().map((row) => row.club))
+    ? new Set(
+        db
+          .selectDistinct({ club: players.club })
+          .from(players)
+          .where(ownsNegativeIds ? lt(players.apiId, 0) : gt(players.apiId, 0))
+          .all()
+          .map((row) => row.club),
+      )
     : new Set<string>();
   let teamCount = 0;
   let playerCount = 0;
@@ -145,6 +183,12 @@ export async function syncPlayers(
 function upsertSquad(db: Db, squad: NonNullable<Awaited<ReturnType<ApiFootballSource['getSquad']>>>): number {
   return db.transaction((tx) => {
     let count = 0;
+    // Players stored from football-data.org (negative ids) that an API-Football squad may now claim.
+    const legacy: LocalPlayer[] = tx
+      .select({ id: players.id, apiId: players.apiId, name: players.name, club: players.club })
+      .from(players)
+      .where(lt(players.apiId, 0))
+      .all();
     for (const entry of squad.players) {
       const position = mapPosition(entry.position);
       if (!position) continue;
@@ -152,11 +196,17 @@ function upsertSquad(db: Db, squad: NonNullable<Awaited<ReturnType<ApiFootballSo
         name: entry.name,
         club: squad.team.name,
         position,
-        photoUrl: playerPhotoUrl(entry.photo ?? null, entry.id),
+        // Ids from other sources are negative and have no API-Football picture; the app shows initials instead.
+        photoUrl: entry.photo ?? (entry.id > 0 ? playerPhotoUrl(null, entry.id) : null),
         shirtNumber: entry.number ?? null,
         price: defaultPrice(position, squad.team.name),
         active: true,
       };
+      const adopted = entry.id > 0 ? adoptLegacyPlayer(tx, legacy, entry, squad.team.name, fields) : false;
+      if (adopted) {
+        count += 1;
+        continue;
+      }
       tx.insert(players)
         .values({ apiId: entry.id, ...fields })
         .onConflictDoUpdate({ target: players.apiId, set: { ...fields, updatedAt: new Date() } })
@@ -165,6 +215,30 @@ function upsertSquad(db: Db, squad: NonNullable<Awaited<ReturnType<ApiFootballSo
     }
     return count;
   });
+}
+
+/**
+ * Re-key a player stored under a football-data.org id to his API-Football id, keeping his row (squads, lineups,
+ * stats and trades point at it) and his price. Returns false when the player is new or already stored.
+ */
+function adoptLegacyPlayer(
+  tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+  legacy: LocalPlayer[],
+  entry: { id: number; name: string },
+  club: string,
+  fields: { name: string; club: string; photoUrl: string | null; shirtNumber: number | null; position: Position },
+): boolean {
+  const alreadyStored = tx.select({ id: players.id }).from(players).where(eq(players.apiId, entry.id)).get();
+  if (alreadyStored) return false;
+  const match = matchPlayer({ name: entry.name, club }, legacy);
+  if (!match) return false;
+  const { photoUrl, shirtNumber, position, name } = fields;
+  tx.update(players)
+    .set({ apiId: entry.id, name, club, photoUrl, shirtNumber, position, active: true, updatedAt: new Date() })
+    .where(eq(players.id, match.id))
+    .run();
+  legacy.splice(legacy.indexOf(match), 1);
+  return true;
 }
 
 /**

@@ -2,14 +2,16 @@ import { Cron } from 'croner';
 import type Database from 'better-sqlite3';
 import { backupDatabase, pruneBackups } from './backup';
 import type { Db } from '../db/client';
-import type { ApiFootballSource } from '../integrations/apifootball/client';
+import type { ApiFootballSource, InjurySource } from '../integrations/apifootball/client';
 import {
   fixturesNeedingStats,
   syncFixtureStats,
   syncFixtures,
   syncPlayers,
 } from '../integrations/apifootball/sync';
+import type { EventHub } from '../modules/events/hub';
 import { runClockTick } from './clock-tick';
+import { createInjuryJob } from './injury-check';
 
 export interface JobLogger {
   info(obj: object, msg: string): void;
@@ -18,8 +20,13 @@ export interface JobLogger {
 
 export interface SchedulerOptions {
   db: Db;
-  /** Without a source only the free, API-less status refresh runs. */
+  /** Calendar, results and squads. Without a source only the free, API-less status refresh runs. */
   source: ApiFootballSource | undefined;
+  /** Where player statistics come from. Undefined when the calendar source has none: stats are then entered by an admin. */
+  statsSource?: ApiFootballSource;
+  /** Who is injured. Checked once per matchday, 24 hours before it starts. Needs `hub` to alert managers. */
+  injurySource?: InjurySource;
+  hub?: EventHub;
   league: number;
   season: number;
   logger: JobLogger;
@@ -33,6 +40,7 @@ const STATS_FIXTURES_PER_TICK = 3;
 const SCHEDULES = {
   statusRefresh: '*/5 * * * *',
   statsPoll: '*/15 * * * *',
+  injuryCheck: '*/30 * * * *',
   fixturesSync: '0 4 * * *',
   playersSync: '0 5 * * *',
   backup: '30 3 * * *',
@@ -82,20 +90,29 @@ export function startScheduler(options: SchedulerOptions): () => void {
     );
   }
 
+  const { statsSource, injurySource, hub } = options;
+  if (statsSource) {
+    jobs.push(new Cron(SCHEDULES.statsPoll, { protect: true }, safely('statsPoll', () => pollStats(statsSource))));
+  }
+  if (injurySource && hub) {
+    const checkInjuries = createInjuryJob({ db, source: injurySource, hub, league: options.league, season: options.season, logger });
+    jobs.push(new Cron(SCHEDULES.injuryCheck, { protect: true }, safely('injuryCheck', () => checkInjuries())));
+  }
+
   if (source) {
+    const syncCalendar = async (): Promise<void> => {
+      logger.info(await syncFixtures(db, source, syncOptions), 'synced fixtures');
+    };
     jobs.push(
-      new Cron(SCHEDULES.statsPoll, { protect: true }, safely('statsPoll', () => pollStats(source))),
-      new Cron(
-        SCHEDULES.fixturesSync,
-        { protect: true },
-        safely('fixturesSync', async () => {
-          logger.info(await syncFixtures(db, source, syncOptions), 'synced fixtures');
-        }),
-      ),
+      new Cron(SCHEDULES.fixturesSync, { protect: true }, safely('fixturesSync', syncCalendar)),
       new Cron(SCHEDULES.playersSync, { protect: true }, safely('playersSync', syncMissingPlayers)),
     );
-    // A fresh database gets its players right away instead of waiting for 05:00.
-    void safely('playersSync', syncMissingPlayers)();
+    // A fresh database gets its calendar and players right away instead of waiting for 04:00 and 05:00.
+    // One after the other: the sources pace their own requests and do not expect two callers at once.
+    void (async () => {
+      await safely('fixturesSync', syncCalendar)();
+      await safely('playersSync', syncMissingPlayers)();
+    })();
   }
 
   return () => {

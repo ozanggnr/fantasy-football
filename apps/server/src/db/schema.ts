@@ -121,12 +121,28 @@ export const matchdays = sqliteTable(
     /** firstKickoff - LOCK_MINUTES_BEFORE_KICKOFF; recomputed on fixture sync. */
     lockAt: integer('lock_at', { mode: 'timestamp_ms' }).notNull(),
     status: text('status', { enum: ['upcoming', 'locked', 'live', 'finished'] }).notNull().default('upcoming'),
+    /** When the injury list for this matchday was fetched and managers alerted. Null: not yet. Checked once. */
+    injuriesCheckedAt: integer('injuries_checked_at', { mode: 'timestamp_ms' }),
   },
   (t) => [
     uniqueIndex('matchdays_season_round_uq').on(t.season, t.round),
     index('matchdays_lock_idx').on(t.lockAt),
     check('matchdays_status_ck', sql`${t.status} IN ('upcoming','locked','live','finished')`),
   ],
+);
+
+/** Players reported injured or doubtful for a matchday, from the check made a day before it starts. */
+export const playerInjuries = sqliteTable(
+  'player_injuries',
+  {
+    playerId: integer('player_id').notNull().references(() => players.id),
+    matchdayId: integer('matchday_id').notNull().references(() => matchdays.id),
+    /** Provider wording, e.g. "Missing Fixture" or "Questionable". */
+    type: text('type'),
+    reason: text('reason'),
+    detectedAt: integer('detected_at', { mode: 'timestamp_ms' }).notNull().$defaultFn(now),
+  },
+  (t) => [primaryKey({ columns: [t.playerId, t.matchdayId] }), index('player_injuries_matchday_idx').on(t.matchdayId)],
 );
 
 export const fixtures = sqliteTable(

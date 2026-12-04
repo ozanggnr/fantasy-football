@@ -87,6 +87,21 @@ describe('defaultPrice', () => {
     expect(defaultPrice('MID', 'Bayern München')).toBe(defaultPrice('MID', 'Bayern Munchen'));
   });
 
+  it.each([
+    ['Paris Saint-Germain FC', 'MID'],
+    ['Club Atlético de Madrid', 'MID'],
+    ['FC Internazionale Milano', 'MID'],
+    ['FC Bayern München', 'MID'],
+  ] as const)('prices %s like its short name, as football-data.org spells it', (club, position) => {
+    const short: Record<string, string> = {
+      'Paris Saint-Germain FC': 'Paris Saint Germain',
+      'Club Atlético de Madrid': 'Atletico Madrid',
+      'FC Internazionale Milano': 'Inter',
+      'FC Bayern München': 'Bayern Munich',
+    };
+    expect(defaultPrice(position, club)).toBe(defaultPrice(position, short[club] as string));
+  });
+
   it('makes a squad of all elite players unaffordable', () => {
     const elite = [
       ...Array(2).fill('GK'),

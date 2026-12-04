@@ -37,6 +37,8 @@ export interface Player {
   /** Tenths of a million (75 = 7.5m). */
   price: number;
   active: boolean;
+  /** Why he is doubtful for the next matchday ("Knee Injury"), or null when fit. */
+  injury: string | null;
 }
 
 export interface MarketPlayer extends Player {

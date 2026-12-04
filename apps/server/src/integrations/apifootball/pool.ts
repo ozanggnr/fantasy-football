@@ -1,5 +1,5 @@
-import type { FixtureItem, FixturePlayersItem, SquadItem, TeamItem } from './schemas';
-import { ApiFootballError, type ApiFootballSource } from './client';
+import type { FixtureItem, FixturePlayersItem, InjuryItem, SquadItem, TeamItem } from './schemas';
+import { ApiFootballError, type ApiFootballSource, type InjurySource } from './client';
 
 const DAY_MS = 86_400_000;
 const RATE_LIMIT_PAUSE_MS = 60_000;
@@ -12,11 +12,11 @@ const nextUtcMidnight = (now: number): number => (Math.floor(now / DAY_MS) + 1) 
  * Calls go to the first key that still has budget; a key that reports it is spent is skipped until it can
  * work again (next UTC midnight for the daily limit, a minute for the per-minute limit).
  */
-export class ApiFootballPool implements ApiFootballSource {
+export class ApiFootballPool implements ApiFootballSource, InjurySource {
   private readonly pausedUntil: number[];
 
   constructor(
-    private readonly sources: readonly ApiFootballSource[],
+    private readonly sources: ReadonlyArray<ApiFootballSource & InjurySource>,
     private readonly now: () => number = Date.now,
   ) {
     if (sources.length === 0) throw new Error('ApiFootballPool needs at least one key');
@@ -39,7 +39,11 @@ export class ApiFootballPool implements ApiFootballSource {
     return this.run((source) => source.getFixturePlayers(fixtureApiId));
   }
 
-  private async run<T>(call: (source: ApiFootballSource) => Promise<T>): Promise<T> {
+  getInjuries(params: { league: number; season: number }): Promise<InjuryItem[]> {
+    return this.run((source) => source.getInjuries(params));
+  }
+
+  private async run<T>(call: (source: ApiFootballSource & InjurySource) => Promise<T>): Promise<T> {
     let lastLimit: ApiFootballError | undefined;
     for (const [index, source] of this.sources.entries()) {
       if ((this.pausedUntil[index] ?? 0) > this.now()) continue;
