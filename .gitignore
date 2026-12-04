@@ -1,0 +1,34 @@
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+data/
+playwright-report/
+test-results/
+.vite/
+.DS_Store
+e2e/.tmp/
+test-results/
+playwright-report/
+
+# Private project guides and session notes (kept on disk, never pushed)
+PLAN.md
+AGENTS.md
+HANDOFF.md
+CLAUDE.md
+.claude/
+.git-sha1-backup/
+
+# Local environment and secrets, whatever the name
+.env*.local
+*.pem
+*.key
+.fly/
+data/

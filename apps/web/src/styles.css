@@ -1,0 +1,60 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-display: 'Barlow Condensed', 'Inter Variable', sans-serif;
+
+  --color-ink: #0a0e17;
+  --color-panel: #121826;
+  --color-panel-2: #1a2236;
+  --color-line: #263049;
+  --color-text: #e8edf7;
+  --color-muted: #8b97b3;
+  --color-flood: #d4ff3f;
+  --color-flood-ink: #101700;
+  --color-danger: #ff5d6c;
+  --color-ok: #35d49a;
+  --color-pitch: #0e4d33;
+  --color-pitch-2: #125a3a;
+
+  --color-gk: #ffb020;
+  --color-def: #3ea6ff;
+  --color-mid: #35d49a;
+  --color-fwd: #ff6b5e;
+}
+
+html {
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-feature-settings: 'tnum';
+  overscroll-behavior-y: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-flood);
+  outline-offset: 2px;
+}
+
+/* Mowing stripes: the one piece of decoration, and it is the pitch itself. */
+.pitch {
+  background:
+    repeating-linear-gradient(180deg, transparent 0 56px, rgb(255 255 255 / 0.035) 56px 112px),
+    linear-gradient(180deg, var(--color-pitch-2), var(--color-pitch));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

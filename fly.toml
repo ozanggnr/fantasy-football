@@ -1,0 +1,36 @@
+# Fly.io config. Optional: any host that runs the Dockerfile with a persistent volume at /data works.
+# First time: `fly launch --no-deploy --copy-config`, `fly volumes create ffp_data --size 1`, `fly deploy`.
+# Rename `app` to something unique to you. Secrets (API_FOOTBALL_KEY) go in `fly secrets set`, not here.
+app = "ffp-private-league"
+primary_region = "ams"
+
+[build]
+
+[env]
+  NODE_ENV = "production"
+  TRUST_PROXY = "true"
+  ADMIN_USERNAMES = "change-me"
+
+[mounts]
+  source = "ffp_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # SQLite lives on one volume, so exactly one machine, and it must stay up:
+  # the scheduler (backups, stats sync) and live SSE connections run inside it.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
